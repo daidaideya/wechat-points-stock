@@ -180,9 +180,15 @@ async def static_and_cache_middleware(request: Request, call_next):
         if request_gate_entered:
             leave_database_request()
     if path.startswith(("/assets/", "/app/assets/", "/static/uploads/")):
-        response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
-        if "Content-Encoding" in response.headers:
-            response.headers.setdefault("Vary", "Accept-Encoding")
+        if response.status_code >= 400:
+            # A missing hashed asset (e.g. a chunk removed by a new deploy) must
+            # not be cached as immutable, otherwise the browser keeps the miss
+            # and stale tabs cannot recover.
+            response.headers["Cache-Control"] = "no-store"
+        else:
+            response.headers.setdefault("Cache-Control", "public, max-age=31536000, immutable")
+            if "Content-Encoding" in response.headers:
+                response.headers.setdefault("Vary", "Accept-Encoding")
     elif path in ("/", "/app", "/app/") or path.endswith(".html"):
         # index.html must revalidate so new hashed asset names are picked up.
         response.headers.setdefault("Cache-Control", "no-cache")

@@ -2,6 +2,7 @@ import { readonly, ref } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
 import api from './api'
 import { clearAccessSession } from './composables/useAccessSession'
+import { isChunkLoadError, reloadOnceForStaleChunk } from './utils/chunkReload'
 
 const DashboardPage = () => import('./views/DashboardPage.vue')
 const ProgramsPage = () => import('./views/ProgramsPage.vue')
@@ -239,6 +240,13 @@ if (typeof window !== 'undefined') {
       router.replace({ name: 'access-gate' })
     }
   })
+
+  // 部署后旧的带 hash chunk 已被替换时，Vite 会派发 vite:preloadError；
+  // 整页刷新一次以拿到新的 index.html 和 chunk 文件名。
+  window.addEventListener('vite:preloadError', (event) => {
+    event.preventDefault?.()
+    reloadOnceForStaleChunk({ target: window.location.href })
+  })
 }
 
 router.beforeEach(async (to) => {
@@ -302,8 +310,22 @@ router.afterEach((to) => {
   }
 })
 
-router.onError(() => {
+router.onError((error, to) => {
   finishNavigationLoading()
+
+  if (!isChunkLoadError(error)) {
+    return
+  }
+
+  // 懒加载页面 chunk 404（部署后旧 chunk 已删除）：整页刷新到目标路由，
+  // 重新加载 index.html 后再进入页面，避免点击导航无反应。
+  let target = ''
+  try {
+    target = to ? router.resolve(to).href : ''
+  } catch {
+    target = ''
+  }
+  reloadOnceForStaleChunk({ target: target || window.location.href })
 })
 
 export default router

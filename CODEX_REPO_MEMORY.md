@@ -62,6 +62,7 @@
 - 本次修复：库存详情弹窗手机端精简与在架商品改版：隐藏当前商品数量 / 当前最高用户积分 / 当前最高用户现金 / 较昨日新增商品 / 较昨日下架商品五张概览大卡（商品数、最高积分、可兑换数仍由顶部徽标给出）；`ProgramStockTable` 手机端改为商品卡片列表（缩略图、名称两行截断、可兑换/不可兑换与库存标签、价格与差额），并按可兑换/锁定/无货给出卡片底色，桌面端表格保持不变；Vitest 组件测试 `100 passed`（新增手机端库存弹窗与商品卡片用例），`npm run build` 通过。
 - 本次修复：依赖安全升级修复 `dependency-audit` 的 npm 告警：`vite` 7.3.6→7.3.8、`ws` 8.21.3→8.23.4、`source-map-js` 1.2.1→1.3.0、`vue` 3.5.29→3.5.48（含 @vue/* 全家桶）、`vitest` 4.1.11→4.1.12、`follow-redirects`、`cross-spawn`、`semver`、`glob` 等共 36 个包；`happy-dom` 20.14.5→21.0.4（devDependency 范围改为 `^21.0.4`，唯一跨主版本项）。`npm audit --audit-level=high` 现为 0 high/critical（剩 5 个 moderate，来自 `@vue/test-utils` 的 js-beautify 依赖链）；`npm test` 36 passed、Vitest 100 passed、lint/format/api-types/build 与依赖许可检查、pip-audit 均通过。
 - 本次修复：小程序/APP 列表卡片指标区新增「可兑换商品数」（`redeemable_product_count`，绿色礼盒图标，紧随商品数量），并移除卡片上的 `+N` / `-N` 库存变动数字；后端 `get_program_stock_summary_map` 增加 `redeemable_count`（与库存中心同规则：在架、积分足够、现金足够），`build_program_payload` 输出 `redeemable_product_count`，列表/收藏/未报/详情接口自动带上；新增 `tests/test_program_metrics.py` 4 个用例，后端 `138 passed`、Vitest `102 passed`。
+- 本次修复：部署替换 dist 后旧标签页里的懒加载 chunk 404 导致导航无反应（只能进已加载过的小程序列表/APP列表）。前端新增 `utils/chunkReload.js`：`router.onError` 识别 chunk 加载失败后整页刷新到目标路由（10 秒内只刷一次避免循环），并监听 `vite:preloadError` 同样刷新；后端 `/assets`、`/static/uploads` 的 4xx 响应不再带 `immutable`（改为 `no-store`），避免浏览器缓存缺失的 chunk；新增 `tests/test_asset_cache_headers.py` 与 `chunkReload.test.js`，后端 `140 passed`、Node 测试 `39 passed`、Vitest `102 passed`。
 
 ## 1. 一句话定位
 
