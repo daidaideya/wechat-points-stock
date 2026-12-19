@@ -1,0 +1,28 @@
+{
+  "comment": "复制为 scripts/yyb_account_map.json 并填入真实账号（该文件已被 .gitignore 忽略）；也可用 YYB_ACCOUNT_MAP_FILE 指定路径。每个 fleet 对应一个 wxid 账号：yyb_ids 是 YYB-Go 的数字账号 ID，yyb_openids 是同一 fleet 下各渠道的 openid，phone 用于核对登录手机号。",
+  "fleets": [
+    {
+      "wxid": "wxid_example_primary",
+      "phone": "19900000000",
+      "yyb_label": "示例账号A",
+      "yyb_ids": ["1", "2", "3"],
+      "yyb_openids": [
+        "pcmgr:100000001",
+        "ldplayer:0000000000000001",
+        "qbbrowser:example-openid-a"
+      ]
+    },
+    {
+      "wxid": "wxid_example_second",
+      "phone": "19900000001",
+      "yyb_label": "示例账号B",
+      "yyb_ids": ["4", "5", "6"],
+      "yyb_openids": [
+        "pcmgr:100000002",
+        "ldplayer:0000000000000002",
+        "qbbrowser:example-openid-b"
+      ]
+    }
+  ],
+  "reported_yyb_ids": ["1", "4"]
+}

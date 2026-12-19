@@ -97,6 +97,9 @@ Authorization: Bearer <INGEST_TOKEN>
   `1.005` 保存为 `1.01`）；旧库仍兼容现有 REAL/Float 列，本规则只约束新写入边界。
 - 单次最多 100 个账号、每个账号最多 500 个程序、总积分行最多 5000 行。
 - `auth_type` 支持 `code`、`token`、`app`；未传时保留已有类型或使用默认类型。
+- `wechat_id` 会先按账号「外部标识」（`aliases`）解析：命中时数据落到该标识绑定的
+  wxid 账号，不会新建账号；未命中时沿用原有行为（按 `phone` / `wechat_id` 匹配，仍
+  不存在则新建账号）。详见 4.1.1 节。
 - 服务端同时写入历史记录和当前余额快照，并按设置裁剪旧历史。
 
 成功响应示例：
@@ -179,19 +182,49 @@ Authorization: Bearer <INGEST_TOKEN>
 | --- | --- | --- |
 | `GET` | `/dashboard` | 仪表盘统计、未上报摘要和最近更新 |
 | `GET` | `/points` | 按账号返回积分/现金概览和程序摘要 |
-| `GET` | `/accounts` | 账号列表及活跃程序、活跃 APP 数 |
-| `GET` | `/accounts/{wechat_id}` | 单个账号及积分摘要 |
+| `GET` | `/accounts` | 账号列表及活跃程序、活跃 APP 数；每项含 `aliases` |
+| `GET` | `/accounts/{wechat_id}` | 单个账号及积分摘要；含 `aliases` |
 | `GET` | `/accounts/{wechat_id}/points_details` | 单个账号的积分明细 |
-| `PUT` | `/accounts/{wechat_id}` | 新增或更新昵称、设备、手机号 |
+| `PUT` | `/accounts/{wechat_id}` | 新增或更新昵称、设备、手机号、外部标识 |
 | `PUT` | `/accounts/sort-order` | 按 `{"wechat_ids":[...]}` 保存账号顺序 |
-| `DELETE` | `/accounts/{wechat_id}` | 删除账号及其积分历史/余额快照 |
+| `DELETE` | `/accounts/{wechat_id}` | 删除账号及其积分历史/余额快照、外部标识 |
 | `DELETE` | `/accounts/{wechat_id}/programs/{program_id}` | 删除一个账号-程序的积分记录 |
 
 账号更新体示例：
 
 ```json
-{"nickname":"新昵称","device":"iPhone","phone":"13800000000"}
+{"nickname":"新昵称","device":"iPhone","phone":"13800000000","aliases":["2","pcmgr:100000001"]}
 ```
+
+`aliases` 传数组表示整体替换该账号的外部标识；不传或传 `null` 表示保持现有标识不变。
+外部标识不能与其他账号的微信号或外部标识重复（`409`），也不能等于本账号的微信号
+（`422`）。
+
+#### 4.1.1 外部账号标识（aliases）
+
+部分授权面板上报时使用的是面板自己的账号标识，而不是 wxid。例如从 wool 切换到
+YYB-Go 后，脚本上报的 `wechat_id` 变成 YYB-Go 的数字账号 ID（`2`、`4`、`7` …）。
+把这类标识登记为某账号的外部标识后：
+
+- 上报时先按 `wechat_id` 精确匹配外部标识，命中则写入该标识绑定的 wxid 账号；
+- 用户列表仍以 wxid 账号为主键，不会为面板序号新建账号；
+- 同一个外部标识只能属于一个账号，避免数据落到两个用户上。
+
+示例：把 YYB-Go 账号 2 绑定到 `wxid_example_primary`：
+
+```http
+PUT /api/v1/accounts/wxid_example_primary
+Content-Type: application/json
+
+{"aliases":["2"]}
+```
+
+`GET /accounts` 与 `GET /accounts/{wechat_id}` 返回的 `aliases` 即当前绑定列表。
+历史遗留的序号账号可用 `scripts/migrate_yyb_account_identity.py` 修复：脚本按登录
+手机号把 YYB-Go 序号账号的历史记录与余额合并回 wxid 账号，写入外部标识并删除占位
+账号（可先加 `--dry-run` 预览）。账号映射属于部署数据，放在不入库的
+`scripts/yyb_account_map.json`（参考 `scripts/yyb_account_map.example.json`），也可用
+`YYB_ACCOUNT_MAP_FILE` 指定路径。
 
 ### 4.2 小程序和 APP
 

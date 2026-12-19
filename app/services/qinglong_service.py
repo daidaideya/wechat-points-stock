@@ -32,18 +32,46 @@ def next_account_sort_order(db: Session) -> int:
         return 0
 
 
+def _normalize_alias(value: Optional[str]) -> str:
+    return str(value or "").strip()
+
+
+def resolve_account_alias(db: Session, identifier: Optional[str]) -> str:
+    """Map an external panel identifier to the canonical wxid-keyed account.
+
+    Some auth panels report accounts under their own identifier instead of the
+    wxid (YYB-Go reports its numeric account id).  When ``identifier`` is
+    registered in ``wechat_account_aliases`` the canonical ``wechat_id`` is
+    returned, so the report keeps updating the existing wxid user instead of
+    creating a second numeric-keyed account.  Unknown identifiers pass through
+    unchanged (and may create a new account, as before).
+    """
+    raw = _normalize_alias(identifier)
+    if not raw:
+        return raw
+    alias = (
+        db.query(models.WechatAccountAlias)
+        .filter(models.WechatAccountAlias.alias == raw)
+        .first()
+    )
+    canonical = _normalize_alias(getattr(alias, "wechat_id", None))
+    return canonical or raw
+
+
 def resolve_report_account(db: Session, account_data: schemas.WechatAccountData) -> models.WechatAccount:
     """Resolve WechatAccount for a report row.
 
     APP scripts usually only know a phone number. Rules:
     1. Prefer explicit `phone` field, else detect phone-shaped `wechat_id`.
     2. Prefer an existing account already bound by `phone`.
-    3. Else match by `wechat_id`.
+    3. Else match by `wechat_id` (after resolving external aliases).
     4. Create new account if needed.
     5. Always keep phone numbers in the `phone` column — never leave them only in wechat_id.
     """
+    cleanup_service.ensure_account_alias_table(db)
+    wechat_id = resolve_account_alias(db, account_data.wechat_id)
     explicit_phone = _normalize_phone(getattr(account_data, "phone", None))
-    id_as_phone = _normalize_phone(account_data.wechat_id)
+    id_as_phone = _normalize_phone(wechat_id)
     phone = explicit_phone or id_as_phone
     is_phone_identity = bool(id_as_phone) and not explicit_phone
 
@@ -58,7 +86,7 @@ def resolve_report_account(db: Session, account_data: schemas.WechatAccountData)
     if not account:
         account = (
             db.query(models.WechatAccount)
-            .filter(models.WechatAccount.wechat_id == account_data.wechat_id)
+            .filter(models.WechatAccount.wechat_id == wechat_id)
             .first()
         )
     # Legacy rows: wechat_id was filled with the phone number.
@@ -96,14 +124,14 @@ def resolve_report_account(db: Session, account_data: schemas.WechatAccountData)
         # Stable internal id for phone-primary APP users: keep wechat_id == phone for
         # points_history FK continuity with older scripts, but ALWAYS store phone column.
         account = models.WechatAccount(
-            wechat_id=phone if is_phone_identity else account_data.wechat_id,
+            wechat_id=phone if is_phone_identity else wechat_id,
             nickname=(account_data.nickname if account_data.nickname is not None else "") or "",
             phone=phone,
             sort_order=sort_order,
         )
     else:
         account = models.WechatAccount(
-            wechat_id=account_data.wechat_id,
+            wechat_id=wechat_id,
             nickname=account_data.nickname,
             phone=None,
             sort_order=sort_order,
@@ -116,6 +144,7 @@ def resolve_report_account(db: Session, account_data: schemas.WechatAccountData)
 def process_points_report(db: Session, report: schemas.PointsReportRequest):
     cleanup_service.ensure_points_history_columns(db)
     cleanup_service.ensure_current_balance_table(db)
+    cleanup_service.ensure_account_alias_table(db)
     batch_id = str(uuid.uuid4())
 
     for account_data in report.data.wechat_accounts:

@@ -66,6 +66,24 @@ class WechatAccount(Base):
 
     points = relationship("PointsHistory", back_populates="account")
 
+class WechatAccountAlias(Base):
+    """External account identifier that resolves to a wxid-keyed account.
+
+    Some auth panels report accounts under their own identifier instead of the
+    wxid (for example YYB-Go reports its numeric account id).  An alias maps
+    such an identifier onto the canonical ``wechat_accounts.wechat_id`` so
+    points reports keep updating the existing wxid user instead of creating a
+    second, numeric-keyed account.  Aliases are unique: one external id can
+    belong to only one account.
+    """
+
+    __tablename__ = "wechat_account_aliases"
+
+    id = Column(Integer, primary_key=True, index=True)
+    alias = Column(String(100), unique=True, nullable=False)
+    wechat_id = Column(String(50), ForeignKey("wechat_accounts.wechat_id"), nullable=False, index=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
 class MiniProgram(Base):
     __tablename__ = "mini_programs"
 

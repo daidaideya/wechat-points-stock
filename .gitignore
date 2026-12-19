@@ -214,3 +214,9 @@ data/
 logs/
 frontend/test-results/
 frontend/playwright-report/
+
+# Local SQLite backups (database.db.before-*)
+database.db.*
+
+# Deployment-specific account mapping for scripts/migrate_yyb_account_identity.py
+scripts/yyb_account_map.json

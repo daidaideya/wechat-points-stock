@@ -252,6 +252,15 @@ def _is_newer_balance_report(
     return (history_id or 0) > (current_history_id or 0)
 
 
+def ensure_account_alias_table(db: Session):
+    """Create the external account alias table when the database predates it.
+
+    Additive and idempotent: existing databases simply gain an empty table, so
+    every request path that resolves an alias can call this safely.
+    """
+    models.WechatAccountAlias.__table__.create(bind=db.bind, checkfirst=True)
+
+
 def ensure_current_balance_table(db: Session):
     """Create and lazily backfill the current balance snapshot table.
 

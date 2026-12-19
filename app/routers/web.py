@@ -109,6 +109,9 @@ class AccountUpdate(BaseModel):
     nickname: Optional[str] = None
     device: Optional[str] = None
     phone: Optional[str] = None
+    # External panel identifiers (e.g. YYB-Go account ids) that should resolve
+    # to this account on ingest.  None = leave existing aliases untouched.
+    aliases: Optional[List[str]] = None
 
 
 class SortOrderUpdate(BaseModel):
@@ -279,6 +282,7 @@ def ensure_runtime_schema(db: Session):
     ensure_mini_program_columns(db)
     cleanup_service.ensure_points_history_columns(db)
     cleanup_service.ensure_current_balance_table(db)
+    cleanup_service.ensure_account_alias_table(db)
     cleanup_service.ensure_system_settings_columns(db)
     # Product flags are introduced lazily by the stock router but are also
     # needed by the program/dashboard UI filters.
@@ -1678,6 +1682,80 @@ def import_database(
                 pass
 
 
+def _aliases_by_wechat_id(db: Session, wechat_ids: Optional[List[str]] = None) -> dict:
+    """Return ``{wechat_id: [alias, ...]}`` for the requested (or all) accounts."""
+    cleanup_service.ensure_account_alias_table(db)
+    query = db.query(models.WechatAccountAlias)
+    if wechat_ids is not None:
+        unique_ids = list(dict.fromkeys(w for w in wechat_ids if w))
+        if not unique_ids:
+            return {}
+        query = query.filter(models.WechatAccountAlias.wechat_id.in_(unique_ids))
+    grouped = defaultdict(list)
+    for row in query.order_by(models.WechatAccountAlias.id.asc()).all():
+        grouped[row.wechat_id].append(row.alias)
+    return grouped
+
+
+def _normalize_account_aliases(raw_aliases) -> List[str]:
+    normalized: List[str] = []
+    for value in raw_aliases or []:
+        alias = str(value or "").strip()
+        if alias and alias not in normalized:
+            normalized.append(alias)
+    return normalized
+
+
+def _replace_account_aliases(db: Session, wechat_id: str, raw_aliases) -> List[str]:
+    """Replace the external identifiers bound to ``wechat_id``.
+
+    An alias must not collide with another account's wechat_id or alias; both
+    would make ingest resolution ambiguous.
+    """
+    aliases = _normalize_account_aliases(raw_aliases)
+    too_long = next((alias for alias in aliases if len(alias) > 100), None)
+    if too_long:
+        raise HTTPException(status_code=422, detail=f"外部标识最多 100 个字符: {too_long}")
+    if wechat_id in aliases:
+        raise HTTPException(status_code=422, detail="外部标识不能与账号的微信号相同")
+
+    if aliases:
+        conflicting_alias = (
+            db.query(models.WechatAccountAlias)
+            .filter(
+                models.WechatAccountAlias.alias.in_(aliases),
+                models.WechatAccountAlias.wechat_id != wechat_id,
+            )
+            .first()
+        )
+        if conflicting_alias:
+            raise HTTPException(
+                status_code=409,
+                detail=f"外部标识 {conflicting_alias.alias} 已绑定到账号 {conflicting_alias.wechat_id}",
+            )
+        conflicting_account = (
+            db.query(models.WechatAccount)
+            .filter(
+                models.WechatAccount.wechat_id.in_(aliases),
+                models.WechatAccount.wechat_id != wechat_id,
+            )
+            .first()
+        )
+        if conflicting_account:
+            raise HTTPException(
+                status_code=409,
+                detail=f"外部标识 {conflicting_account.wechat_id} 已是另一个账号的微信号",
+            )
+
+    db.query(models.WechatAccountAlias).filter(
+        models.WechatAccountAlias.wechat_id == wechat_id,
+    ).delete()
+    for alias in aliases:
+        db.add(models.WechatAccountAlias(alias=alias, wechat_id=wechat_id))
+    db.flush()
+    return aliases
+
+
 @router.get("/api/v1/accounts")
 def get_accounts(db: Session = Depends(get_db)):
     ensure_runtime_schema(db)
@@ -1695,6 +1773,7 @@ def get_accounts(db: Session = Depends(get_db)):
     program_name_map = {p.program_id: p.program_name for p in all_programs_full}
 
     history_grouped = fetch_points_history_grouped(db, [a.wechat_id for a in accounts])
+    aliases_by_wechat = _aliases_by_wechat_id(db, [a.wechat_id for a in accounts])
 
     items = []
     for account in accounts:
@@ -1708,6 +1787,7 @@ def get_accounts(db: Session = Depends(get_db)):
         )
         items.append({
             **summary["account"],
+            "aliases": aliases_by_wechat.get(account.wechat_id, []),
             "active_program_count": summary["active_program_count"],
             "active_app_count": summary.get("active_app_count", 0),
         })
@@ -1729,13 +1809,15 @@ def get_account(wechat_id: str, db: Session = Depends(get_db)):
     archived_ids = {p.program_id for p in all_programs_full if (p.is_archived or 0) == 1}
     all_programs = [p for p in all_programs_full if p.program_id not in archived_ids]
     program_name_map = {p.program_id: p.program_name for p in all_programs_full}
-    return build_account_points_summary(
+    summary = build_account_points_summary(
         db,
         account,
         all_programs,
         archived_program_ids=archived_ids,
         program_name_map=program_name_map,
     )
+    summary["account"]["aliases"] = _aliases_by_wechat_id(db, [wechat_id]).get(wechat_id, [])
+    return summary
 
 
 @router.get("/api/v1/accounts/{wechat_id}/points_details")
@@ -1774,6 +1856,7 @@ def update_sort_order(update: SortOrderUpdate, db: Session = Depends(get_db)):
 
 @router.put("/api/v1/accounts/{wechat_id}")
 def update_account(wechat_id: str, update: AccountUpdate, db: Session = Depends(get_db)):
+    cleanup_service.ensure_account_alias_table(db)
     account = db.query(models.WechatAccount).filter(models.WechatAccount.wechat_id == wechat_id).first()
     if not account:
         # Manual「新增用户」also appends to the end of the list.
@@ -1787,6 +1870,7 @@ def update_account(wechat_id: str, update: AccountUpdate, db: Session = Depends(
             sort_order=next_account_sort_order(db),
         )
         db.add(account)
+        db.flush()
     else:
         if update.nickname is not None:
             account.nickname = update.nickname
@@ -1795,6 +1879,9 @@ def update_account(wechat_id: str, update: AccountUpdate, db: Session = Depends(
         if update.phone is not None:
             account.phone = update.phone
         db.add(account)
+
+    if update.aliases is not None:
+        _replace_account_aliases(db, wechat_id, update.aliases)
 
     db.commit()
     return JSONResponse(content={"status": "success"})
@@ -1807,6 +1894,7 @@ def delete_account(
     request: Request = None,
 ):
     cleanup_service.ensure_current_balance_table(db)
+    cleanup_service.ensure_account_alias_table(db)
     account = db.query(models.WechatAccount).filter(models.WechatAccount.wechat_id == wechat_id).first()
     if not account:
         raise HTTPException(status_code=404, detail="Account not found")
@@ -1814,6 +1902,9 @@ def delete_account(
     db.query(models.PointsHistory).filter(models.PointsHistory.wechat_id == wechat_id).delete()
     db.query(models.CurrentPointBalance).filter(
         models.CurrentPointBalance.wechat_id == wechat_id,
+    ).delete()
+    db.query(models.WechatAccountAlias).filter(
+        models.WechatAccountAlias.wechat_id == wechat_id,
     ).delete()
     db.delete(account)
     db.commit()
