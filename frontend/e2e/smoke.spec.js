@@ -167,6 +167,10 @@ test('program list dialogs render API data and close cleanly', async ({ page }) 
           tags: ['积分'],
           note: '弹窗备注',
           has_stock: true,
+          product_count: 2,
+          redeemable_product_count: 1,
+          max_user_points: 6310,
+          stock_change: { added_count: 138, removed_count: 1 },
           last_update_time: '2026-09-19T02:20:00Z',
         },
       ],
@@ -204,6 +208,12 @@ test('program list dialogs render API data and close cleanly', async ({ page }) 
   await expect(programTitle).toHaveCSS('overflow', 'visible')
   await expect(programCard).toHaveCSS('padding', '22px')
   await expect(programCard).toHaveCSS('border-radius', '24px')
+  // 卡片展示可兑换商品数，不再展示 +138 / -1 库存变动数字
+  await expect(programCard.locator('.stock-count-value')).toHaveText('2')
+  await expect(programCard.locator('.redeemable-count-value')).toHaveText('1')
+  await expect(programCard.locator('.metric-change-chip')).toHaveCount(0)
+  await expect(programCard).not.toContainText('+138')
+  await expect(programCard).not.toContainText('-1')
   await expect(page.locator('.showcase-grid')).toHaveCSS('display', 'grid')
 
   await page.getByTitle('编辑备注').click()

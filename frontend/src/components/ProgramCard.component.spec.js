@@ -34,6 +34,7 @@ const baseProgram = {
   ql_cron_name: 'demo-cron',
   ql_schedule: '0 10 * * *',
   product_count: 2,
+  redeemable_product_count: 1,
   max_user_points: 1234,
 }
 
@@ -69,6 +70,7 @@ describe('ProgramCard', () => {
     expect(wrapper.get('.inline-tag-chip').text()).toContain('积分 / 热门')
     expect(wrapper.get('.showcase-card-note').text()).toBe('这是备注')
     expect(wrapper.get('.stock-count-value').text()).toBe('2')
+    expect(wrapper.get('.redeemable-count-value').text()).toBe('1')
     expect(wrapper.get('.ql-schedule-code').text()).toBe('0 10 * * *')
   })
 

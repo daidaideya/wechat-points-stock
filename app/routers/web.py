@@ -676,24 +676,71 @@ def sort_programs_list(programs: List[models.MiniProgram], sort_by: str) -> List
     )
 
 
-def get_program_stock_summary_map(db: Session, program_ids: List[str]):
+def _is_product_redeemable(product, max_points, max_cash) -> bool:
+    """Mirror the frontend redeem rule used by the stock center and stock dialog.
+
+    A product is redeemable when it is in stock, its points price fits the
+    program's best account balance, and its cash part (if any) fits that
+    account's best cash balance.
+    """
+    if (product.stock or 0) <= 0:
+        return False
+    if (product.points or 0) > (max_points or 0):
+        return False
+    cash = product.cash or 0
+    if cash <= 0:
+        return True
+    if max_cash is None:
+        return False
+    return cash <= max_cash
+
+
+def get_program_stock_summary_map(
+    db: Session,
+    program_ids: List[str],
+    max_points_map=None,
+    max_cash_map=None,
+):
+    """In-stock product count and redeemable product count per program.
+
+    The redeemable count reuses the same balances the list payload exposes
+    (``max_user_points`` / ``max_user_cash``), so the card number matches the
+    "可兑换" badge inside the stock dialog.
+    """
     if not program_ids:
         return {}
 
+    if max_points_map is None:
+        max_points_map = get_program_max_user_points_map(db, program_ids)
+    if max_cash_map is None:
+        max_cash_map = get_program_max_user_cash_map(db, program_ids)
+
     rows = db.query(
         models.Product.program_id,
-        func.count(models.Product.id).label("product_count"),
+        models.Product.points,
+        models.Product.cash,
+        models.Product.stock,
     ).filter(
         models.Product.program_id.in_(program_ids),
         or_(models.Product.is_hidden == 0, models.Product.is_hidden.is_(None)),
         or_(models.Product.is_unlisted == 0, models.Product.is_unlisted.is_(None)),
-    ).group_by(models.Product.program_id).all()
+    ).all()
 
-    summary_map = {program_id: {"product_count": 0} for program_id in program_ids}
+    summary_map = {
+        program_id: {"product_count": 0, "redeemable_count": 0}
+        for program_id in program_ids
+    }
     for row in rows:
-        summary_map[row.program_id] = {
-            "product_count": int(row.product_count or 0),
-        }
+        summary = summary_map.get(row.program_id)
+        if summary is None:
+            continue
+        summary["product_count"] += 1
+        if _is_product_redeemable(
+            row,
+            max_points_map.get(row.program_id, 0),
+            max_cash_map.get(row.program_id),
+        ):
+            summary["redeemable_count"] += 1
     return summary_map
 
 
@@ -800,6 +847,7 @@ def build_program_payload(
         "last_update_time": last_updates.get(program.program_id),
         "has_stock": has_stock_map.get(program.program_id, False),
         "product_count": int(stock_summary.get("product_count", 0)),
+        "redeemable_product_count": int(stock_summary.get("redeemable_count", 0)),
         "max_user_points": float((max_points_map or {}).get(program.program_id, 0) or 0),
         "max_user_cash": float(max_cash) if max_cash is not None else None,
         "ql_status": resolve_ql_status(program),
@@ -1098,10 +1146,12 @@ def get_dashboard_summary(db: Session = Depends(get_db)):
     top_unreported = unreported_programs[:5]
     top_ids = [p.program_id for p, _ in top_unreported]
     has_stock_map = get_program_has_stock_map(db, top_ids) if top_ids else {}
-    stock_summary_map = get_program_stock_summary_map(db, top_ids) if top_ids else {}
     stock_change_map = get_program_stock_change_map(db, top_ids) if top_ids else {}
     max_points_map = get_program_max_user_points_map(db, top_ids) if top_ids else {}
     max_cash_map = get_program_max_user_cash_map(db, top_ids) if top_ids else {}
+    stock_summary_map = (
+        get_program_stock_summary_map(db, top_ids, max_points_map, max_cash_map) if top_ids else {}
+    )
     unreported_top = []
     for program, last_time_iso in top_unreported:
         payload = build_program_payload(
@@ -2072,10 +2122,10 @@ def get_programs_api(
     program_ids = [program.program_id for program in programs]
     last_updates = get_program_last_updates(db, program_ids)
     has_stock_map = get_program_has_stock_map(db, program_ids)
-    stock_summary_map = get_program_stock_summary_map(db, program_ids)
     stock_change_map = get_program_stock_change_map(db, program_ids)
     max_points_map = get_program_max_user_points_map(db, program_ids)
     max_cash_map = get_program_max_user_cash_map(db, program_ids)
+    stock_summary_map = get_program_stock_summary_map(db, program_ids, max_points_map, max_cash_map)
     items = [
         build_program_payload(
             program, last_updates, has_stock_map, stock_summary_map, stock_change_map, max_points_map, max_cash_map
@@ -2134,10 +2184,10 @@ def get_favorite_programs(db: Session = Depends(get_db)):
     program_ids = [program.program_id for program in programs]
     last_updates = get_program_last_updates(db, program_ids)
     has_stock_map = get_program_has_stock_map(db, program_ids)
-    stock_summary_map = get_program_stock_summary_map(db, program_ids)
     stock_change_map = get_program_stock_change_map(db, program_ids)
     max_points_map = get_program_max_user_points_map(db, program_ids)
     max_cash_map = get_program_max_user_cash_map(db, program_ids)
+    stock_summary_map = get_program_stock_summary_map(db, program_ids, max_points_map, max_cash_map)
     return {
         "items": [
             build_program_payload(
@@ -2157,10 +2207,10 @@ def get_unreported_programs(db: Session = Depends(get_db)):
     program_ids = [program.program_id for program in programs]
     last_updates = get_program_last_updates(db, program_ids)
     has_stock_map = get_program_has_stock_map(db, program_ids)
-    stock_summary_map = get_program_stock_summary_map(db, program_ids)
     stock_change_map = get_program_stock_change_map(db, program_ids)
     max_points_map = get_program_max_user_points_map(db, program_ids)
     max_cash_map = get_program_max_user_cash_map(db, program_ids)
+    stock_summary_map = get_program_stock_summary_map(db, program_ids, max_points_map, max_cash_map)
     items = []
     for program in programs:
         last_time_iso = last_updates.get(program.program_id)
@@ -2204,10 +2254,10 @@ def get_program_detail(program_id: str, sort: Optional[str] = None, db: Session 
 
     last_updates = get_program_last_updates(db, [program_id])
     has_stock_map = get_program_has_stock_map(db, [program_id])
-    stock_summary_map = get_program_stock_summary_map(db, [program_id])
     stock_change_map = get_program_stock_change_map(db, [program_id])
     max_points_map = get_program_max_user_points_map(db, [program_id])
     max_cash_map = get_program_max_user_cash_map(db, [program_id])
+    stock_summary_map = get_program_stock_summary_map(db, [program_id], max_points_map, max_cash_map)
     return {
         **build_program_payload(
             program, last_updates, has_stock_map, stock_summary_map, stock_change_map, max_points_map, max_cash_map

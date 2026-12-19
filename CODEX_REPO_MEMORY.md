@@ -61,6 +61,7 @@
 - 本次修复：积分排行榜样式重做，抽出共享组件 `PointsRanking.vue`（详情弹窗与小程序详情页共用）：手机端改为排名卡片列表（金/银/铜前三名徽标、头像首字、昵称+设备、右对齐积分、按最高分比例绘制的进度条），桌面端表格改为排名徽标列 + 头像昵称列 + 加粗积分列，前三行浅金底色；弹窗/详情页原有 `showcase-dialog-table`、`ranking-index` 样式与表格模板随之移除；Vitest 组件测试 `97 passed`（新增 `PointsRanking.component.spec.js` 4 个用例），`npm run build` 通过。
 - 本次修复：库存详情弹窗手机端精简与在架商品改版：隐藏当前商品数量 / 当前最高用户积分 / 当前最高用户现金 / 较昨日新增商品 / 较昨日下架商品五张概览大卡（商品数、最高积分、可兑换数仍由顶部徽标给出）；`ProgramStockTable` 手机端改为商品卡片列表（缩略图、名称两行截断、可兑换/不可兑换与库存标签、价格与差额），并按可兑换/锁定/无货给出卡片底色，桌面端表格保持不变；Vitest 组件测试 `100 passed`（新增手机端库存弹窗与商品卡片用例），`npm run build` 通过。
 - 本次修复：依赖安全升级修复 `dependency-audit` 的 npm 告警：`vite` 7.3.6→7.3.8、`ws` 8.21.3→8.23.4、`source-map-js` 1.2.1→1.3.0、`vue` 3.5.29→3.5.48（含 @vue/* 全家桶）、`vitest` 4.1.11→4.1.12、`follow-redirects`、`cross-spawn`、`semver`、`glob` 等共 36 个包；`happy-dom` 20.14.5→21.0.4（devDependency 范围改为 `^21.0.4`，唯一跨主版本项）。`npm audit --audit-level=high` 现为 0 high/critical（剩 5 个 moderate，来自 `@vue/test-utils` 的 js-beautify 依赖链）；`npm test` 36 passed、Vitest 100 passed、lint/format/api-types/build 与依赖许可检查、pip-audit 均通过。
+- 本次修复：小程序/APP 列表卡片指标区新增「可兑换商品数」（`redeemable_product_count`，绿色礼盒图标，紧随商品数量），并移除卡片上的 `+N` / `-N` 库存变动数字；后端 `get_program_stock_summary_map` 增加 `redeemable_count`（与库存中心同规则：在架、积分足够、现金足够），`build_program_payload` 输出 `redeemable_product_count`，列表/收藏/未报/详情接口自动带上；新增 `tests/test_program_metrics.py` 4 个用例，后端 `138 passed`、Vitest `102 passed`。
 
 ## 1. 一句话定位
 
