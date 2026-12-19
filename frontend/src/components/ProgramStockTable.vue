@@ -9,7 +9,54 @@
         }}判断：可兑换优先，不可兑换靠后
       </div>
     </div>
+
+    <!-- 手机端：商品卡片列表 -->
+    <div v-if="isMobileLayout" class="stock-product-list">
+      <article
+        v-for="product in props.sortedStockProducts"
+        :key="product.product_id || product.product_name"
+        class="stock-product-card"
+        :class="props.stockRowClassName({ row: product })"
+      >
+        <div class="stock-product-thumb-wrap">
+          <el-image
+            v-if="product.image_url"
+            :src="product.image_url"
+            :alt="product.product_name || '商品图片'"
+            fit="cover"
+            class="stock-product-thumb"
+            :preview-src-list="[product.image_url]"
+            preview-teleported
+          />
+          <span v-else class="stock-product-thumb stock-product-thumb-empty">无图</span>
+        </div>
+        <div class="stock-product-main">
+          <div class="stock-product-name">{{ product.product_name || '未命名商品' }}</div>
+          <div class="stock-product-tags">
+            <span
+              class="stock-product-tag"
+              :class="props.isProductRedeemable(product) ? 'is-redeemable' : 'is-blocked'"
+            >
+              {{ props.isProductRedeemable(product) ? '可兑换' : props.getRedeemBlockedLabel(product) }}
+            </span>
+            <span class="stock-product-tag" :class="product.stock > 0 ? 'is-stock' : 'is-out'">
+              库存 {{ product.stock ?? 0 }}
+            </span>
+          </div>
+          <div class="stock-product-meta">
+            <span class="stock-product-price">{{ props.formatProductPrice(product) }}</span>
+            <span class="stock-product-gap" :class="props.isProductRedeemable(product) ? 'is-ok' : 'is-short'">
+              {{ props.formatPointsGap(product) }}
+            </span>
+          </div>
+        </div>
+      </article>
+      <el-empty v-if="!props.sortedStockProducts.length" description="暂无在架商品" :image-size="60" />
+    </div>
+
+    <!-- 桌面端：表格 -->
     <el-table
+      v-else
       :data="props.sortedStockProducts"
       stripe
       class="showcase-dialog-table stock-product-table"
@@ -64,6 +111,9 @@
 </template>
 
 <script setup>
+import { computed } from 'vue'
+import { useViewport } from '../composables/useViewport'
+
 const props = defineProps({
   stockMaxUserPoints: { type: Number, default: 0 },
   stockMaxUserCash: { type: Number, default: null },
@@ -75,6 +125,9 @@ const props = defineProps({
   formatPointsGap: { type: Function, required: true },
   stockRowClassName: { type: Function, required: true },
 })
+
+const { isMobile: isMobileViewport } = useViewport({ mobileMax: 768 })
+const isMobileLayout = computed(() => isMobileViewport.value)
 </script>
 
 <style scoped>
@@ -128,6 +181,146 @@ const props = defineProps({
 }
 
 .stock-points-gap.is-short {
+  color: #b45309;
+}
+
+/* ---------- 手机端商品卡片 ---------- */
+.stock-product-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stock-product-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: stretch;
+  column-gap: 12px;
+  padding: 10px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  box-shadow: inset 0 0 0 1px rgba(236, 221, 199, 0.82);
+}
+
+.stock-product-card.stock-row-redeemable {
+  background: linear-gradient(135deg, rgba(236, 253, 243, 0.96), rgba(255, 255, 255, 0.86));
+  box-shadow: inset 0 0 0 1px rgba(167, 243, 208, 0.92);
+}
+
+.stock-product-card.stock-row-locked {
+  background: linear-gradient(135deg, rgba(255, 247, 237, 0.96), rgba(255, 255, 255, 0.86));
+  box-shadow: inset 0 0 0 1px rgba(253, 230, 138, 0.9);
+}
+
+.stock-product-card.stock-row-out {
+  background: rgba(248, 250, 252, 0.9);
+  box-shadow: inset 0 0 0 1px rgba(226, 232, 240, 0.9);
+}
+
+.stock-product-thumb-wrap {
+  flex: 0 0 auto;
+}
+
+.stock-product-thumb {
+  width: 62px;
+  height: 62px;
+  border-radius: 14px;
+  box-shadow: 0 6px 14px rgba(126, 98, 63, 0.14);
+}
+
+.stock-product-thumb-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(250, 240, 224, 0.9);
+  color: #9b7e5c;
+  font-size: 12px;
+  box-shadow: none;
+}
+
+.stock-product-main {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.stock-product-name {
+  color: #2f2418;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.4;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.stock-product-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.stock-product-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.4;
+}
+
+.stock-product-tag.is-redeemable {
+  background: rgba(220, 252, 231, 0.95);
+  color: #15803d;
+}
+
+.stock-product-tag.is-blocked {
+  background: rgba(254, 243, 199, 0.95);
+  color: #b45309;
+}
+
+.stock-product-tag.is-stock {
+  background: rgba(255, 244, 221, 0.95);
+  color: #8b5e34;
+}
+
+.stock-product-tag.is-out {
+  background: rgba(241, 245, 249, 0.95);
+  color: #94a3b8;
+}
+
+.stock-product-meta {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: auto;
+}
+
+.stock-product-price {
+  color: #a16207;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.stock-product-gap {
+  flex: 0 0 auto;
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.stock-product-gap.is-ok {
+  color: #15803d;
+}
+
+.stock-product-gap.is-short {
   color: #b45309;
 }
 

@@ -53,7 +53,8 @@
         <el-skeleton :rows="6" animated />
       </div>
       <template v-else>
-        <div class="stock-summary-grid">
+        <!-- 手机端不展示概览大卡（顶部徽标已给出商品数 / 最高积分 / 可兑换数） -->
+        <div v-if="!isMobileLayout" class="stock-summary-grid">
           <div class="stock-summary-card dialog-panel">
             <div class="stock-summary-label">当前商品数量</div>
             <div class="stock-summary-value">{{ props.stockData?.product_count ?? 0 }}</div>
@@ -151,6 +152,7 @@
 
 <script setup>
 import { computed } from 'vue'
+import { useViewport } from '../composables/useViewport'
 import ProgramStockTable from './ProgramStockTable.vue'
 
 const props = defineProps({
@@ -225,6 +227,9 @@ const props = defineProps({
 })
 
 const emit = defineEmits(['update:modelValue', 'update:change-expanded'])
+
+const { isMobile: isMobileViewport } = useViewport({ mobileMax: 768 })
+const isMobileLayout = computed(() => isMobileViewport.value)
 
 const dialogTitle = computed(() => {
   if (!props.stockData?.program_name) return '库存详情'

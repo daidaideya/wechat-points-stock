@@ -58,7 +58,7 @@ async function installApiMock(page, options = {}) {
       return
     }
 
-    if (apiPath === '/programs/demo/stock' && options.programStock) {
+    if (/^\/programs\/[^/]+\/stock$/.test(apiPath) && options.programStock) {
       await mockJson(route, options.programStock)
       return
     }
@@ -327,6 +327,69 @@ test('mobile ranking keeps only nickname, device and points columns', async ({ p
   expect(mobileLayout.noteMinHeight).toBe('0px')
   expect(mobileLayout.noteBeforeRanking).toBe(true)
   expect(mobileLayout.tagAfterRanking).toBe(true)
+
+  expect(issues).toEqual([])
+})
+
+test('mobile stock dialog hides summary cards and renders product cards', async ({ page }) => {
+  const issues = collectBrowserIssues(page)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute('**/api/v1/**')
+  await installApiMock(page, {
+    programsList: {
+      items: [
+        {
+          program_id: 'mobile-stock-program',
+          program_name: '手机库存小程序',
+          is_favorite: false,
+          tags: [],
+          note: '',
+          has_stock: true,
+          last_update_time: '2026-09-19T02:20:00Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      has_more: false,
+      available_tags: [],
+    },
+    programStock: {
+      program_id: 'mobile-stock-program',
+      product_count: 2,
+      max_user_points: 999,
+      max_user_cash: 12.5,
+      stock_change: { added_count: 0, removed_count: 0 },
+      changed_products: [],
+      products: [
+        { product_id: 'p1', product_name: '手机可兑换商品', points: 100, cash: 3.5, stock: 8 },
+        { product_id: 'p2', product_name: '手机不可兑换商品', points: 2000, cash: 0, stock: 0 },
+      ],
+    },
+  })
+
+  await page.goto('/app/programs')
+  await page.locator('.mobile-text-action.stock-action').click()
+
+  const stockDialog = page.locator('.showcase-stock-dialog')
+  await expect(stockDialog).toBeVisible()
+
+  // 手机端概览大卡全部隐藏，关键数字保留在顶部徽标
+  await expect(stockDialog.locator('.stock-summary-grid')).toHaveCount(0)
+  await expect(stockDialog).not.toContainText('当前商品数量')
+  await expect(stockDialog).not.toContainText('当前最高用户积分')
+  await expect(stockDialog).not.toContainText('当前最高用户现金')
+  await expect(stockDialog).not.toContainText('较昨日新增商品')
+  await expect(stockDialog).not.toContainText('较昨日下架商品')
+
+  // 在架商品改为卡片列表
+  const productCards = stockDialog.locator('.stock-product-card')
+  await expect(productCards).toHaveCount(2)
+  await expect(productCards.nth(0).locator('.stock-product-name')).toHaveText('手机可兑换商品')
+  await expect(productCards.nth(0).locator('.stock-product-tag.is-redeemable')).toHaveText('可兑换')
+  await expect(productCards.nth(0).locator('.stock-product-tag.is-stock')).toHaveText('库存 8')
+  await expect(productCards.nth(1).locator('.stock-product-name')).toHaveText('手机不可兑换商品')
+  await expect(productCards.nth(1).locator('.stock-product-tag.is-out')).toHaveText('库存 0')
 
   expect(issues).toEqual([])
 })

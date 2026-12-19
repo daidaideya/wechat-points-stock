@@ -2,8 +2,15 @@
 
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import ProgramStockDialog from './ProgramStockDialog.vue'
+
+function setViewportWidth(width) {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: width,
+  })
+}
 
 const ElementDialogStub = defineComponent({
   name: 'ElDialog',
@@ -87,6 +94,14 @@ function mountDialog(props = {}) {
 }
 
 describe('ProgramStockDialog', () => {
+  beforeEach(() => {
+    setViewportWidth(1200)
+  })
+
+  afterEach(() => {
+    setViewportWidth(1200)
+  })
+
   it('renders stock summaries, snapshot badges and changed products', () => {
     const wrapper = mountDialog()
 
@@ -130,5 +145,29 @@ describe('ProgramStockDialog', () => {
     expect(loading.attributes('aria-busy')).toBe('true')
     expect(wrapper.find('.stock-summary-grid').exists()).toBe(false)
     expect(wrapper.find('.stock-change-panel').exists()).toBe(false)
+  })
+
+  it('hides the summary cards and renders product cards on a mobile viewport', () => {
+    setViewportWidth(390)
+    const wrapper = mountDialog()
+
+    // 概览大卡在手机端全部隐藏，顶部徽标仍保留关键数字
+    expect(wrapper.find('.stock-summary-grid').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('当前商品数量')
+    expect(wrapper.text()).not.toContain('当前最高用户积分')
+    expect(wrapper.text()).not.toContain('当前最高用户现金')
+    expect(wrapper.text()).not.toContain('较昨日新增商品')
+    expect(wrapper.text()).not.toContain('较昨日下架商品')
+    expect(wrapper.text()).toContain('商品 2')
+    expect(wrapper.text()).toContain('最高积分 1000')
+    expect(wrapper.text()).toContain('可兑换 1')
+
+    // 在架商品改为卡片列表
+    const cards = wrapper.findAll('.stock-product-card')
+    expect(cards).toHaveLength(2)
+    expect(cards[0].text()).toContain('新增商品')
+    expect(cards[0].text()).toContain('可兑换')
+    expect(cards[1].text()).toContain('下架商品')
+    expect(cards[1].text()).toContain('积分不足')
   })
 })
