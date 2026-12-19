@@ -1,6 +1,6 @@
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
-from app import models, schemas
+from app import models, schemas, timeutil
 from app.money import normalize_cash_amount
 from app.services import cleanup_service
 from app.routers.stock import ensure_product_columns
@@ -146,6 +146,9 @@ def process_points_report(db: Session, report: schemas.PointsReportRequest):
     cleanup_service.ensure_current_balance_table(db)
     cleanup_service.ensure_account_alias_table(db)
     batch_id = str(uuid.uuid4())
+    # Scripts send Asia/Shanghai wall time (time.strftime) while the DB stores
+    # naive UTC; normalise once per report so every row shares the same instant.
+    report_time = timeutil.script_wall_time_to_utc_naive(report.execution_time) or datetime.utcnow()
 
     for account_data in report.data.wechat_accounts:
         # 1. Resolve account (phone-primary for APP scripts)
@@ -198,7 +201,7 @@ def process_points_report(db: Session, report: schemas.PointsReportRequest):
                 program_id=program.program_id,
                 points=points_value,
                 cash=cash_value,
-                report_time=report.execution_time or datetime.utcnow(),
+                report_time=report_time,
                 batch_id=batch_id
             )
             db.add(history)
@@ -238,7 +241,11 @@ def process_stock_report(db: Session, report: schemas.StockReportRequest):
         db.add(program)
         db.flush()
 
-    report_timestamp = report.products[0].last_updated if report.products and report.products[0].last_updated else datetime.utcnow()
+    report_timestamp = (
+        timeutil.script_wall_time_to_utc_naive(report.products[0].last_updated)
+        if report.products and report.products[0].last_updated
+        else datetime.utcnow()
+    )
     snapshot_id = (report.snapshot_id or str(uuid.uuid4())).strip()
     reported_product_count = len(report.products)
     expected_product_count = report.expected_product_count
@@ -327,7 +334,7 @@ def process_stock_report(db: Session, report: schemas.StockReportRequest):
                 product_id=p_id,
                 old_stock=old_stock,
                 new_stock=current_stock,
-                change_time=prod_data.last_updated or report_timestamp
+                change_time=timeutil.script_wall_time_to_utc_naive(prod_data.last_updated) or report_timestamp
             )
             db.add(history)
             updated_products.append(p_id)

@@ -64,6 +64,21 @@ def local_date(dt: Optional[datetime]) -> Optional[date]:
     return local.date() if local is not None else None
 
 
+def script_wall_time_to_utc_naive(dt: Optional[datetime]) -> Optional[datetime]:
+    """Convert a script-supplied timestamp to the DB's naive-UTC convention.
+
+    QingLong scripts send ``execution_time`` as Asia/Shanghai wall time without
+    an offset (``time.strftime("%Y-%m-%d %H:%M:%S")``).  Stored timestamps are
+    naive UTC, so naive inputs are localised to Asia/Shanghai before conversion;
+    aware values are converted directly.  ``None`` passes through.
+    """
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=APP_TZ)
+    return dt.astimezone(UTC).replace(tzinfo=None)
+
+
 def iso_for_api(dt: Optional[datetime]) -> Optional[str]:
     """Serialize for frontend Date parsing.
 

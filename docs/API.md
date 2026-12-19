@@ -97,6 +97,10 @@ Authorization: Bearer <INGEST_TOKEN>
   `1.005` 保存为 `1.01`）；旧库仍兼容现有 REAL/Float 列，本规则只约束新写入边界。
 - 单次最多 100 个账号、每个账号最多 500 个程序、总积分行最多 5000 行。
 - `auth_type` 支持 `code`、`token`、`app`；未传时保留已有类型或使用默认类型。
+- `execution_time` 建议带时区（如 `2026-09-19T10:00:00+08:00`）；不带时区时按
+  Asia/Shanghai 本地时间解释（青龙脚本的 `time.strftime("%Y-%m-%d %H:%M:%S")` 即此
+  格式）。服务端统一换算成 UTC 存储，接口返回的时间带 `Z`/偏移，前端按
+  Asia/Shanghai 展示。
 - `wechat_id` 会先按账号「外部标识」（`aliases`）解析：命中时数据落到该标识绑定的
   wxid 账号，不会新建账号；未命中时沿用原有行为（按 `phone` / `wechat_id` 匹配，仍
   不存在则新建账号）。详见 4.1.1 节。
