@@ -748,6 +748,8 @@ export interface components {
         };
         /** AccountUpdate */
         AccountUpdate: {
+            /** Aliases */
+            aliases?: string[] | null;
             /** Device */
             device?: string | null;
             /** Nickname */
