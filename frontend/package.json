@@ -22,7 +22,7 @@
     "axios": "^1.13.6",
     "element-plus": "^2.13.4",
     "sortablejs": "^1.15.7",
-    "vue": "^3.5.25",
+    "vue": "^3.5.48",
     "vue-router": "^5.0.3"
   },
   "devDependencies": {
@@ -33,7 +33,7 @@
     "eslint": "^9.39.4",
     "eslint-plugin-vue": "^10.11.0",
     "globals": "^16.5.0",
-    "happy-dom": "^20.14.5",
+    "happy-dom": "^21.0.4",
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.9.8",
     "rollup-plugin-visualizer": "^7.0.1",
