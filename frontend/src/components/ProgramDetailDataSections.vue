@@ -8,15 +8,7 @@
       </div>
     </div>
 
-    <el-table :data="props.detail?.ranking || []" stripe class="showcase-table">
-      <el-table-column prop="nickname" label="昵称" min-width="160" />
-      <el-table-column prop="wechat_id" label="微信号" min-width="180" />
-      <el-table-column prop="device" label="设备" min-width="140" />
-      <el-table-column prop="points" label="积分" width="120" />
-      <el-table-column label="更新时间" min-width="180">
-        <template #default="scope">{{ props.formatDate(scope.row.report_time) }}</template>
-      </el-table-column>
-    </el-table>
+    <PointsRanking :ranking="props.detail?.ranking || []" :show-cash="false" :format-date="props.formatDate" />
   </section>
 
   <section class="detail-section-card">
@@ -54,6 +46,7 @@
 
 <script setup>
 import { formatMoney, formatProductPrice } from '../utils/product'
+import PointsRanking from './PointsRanking.vue'
 
 const props = defineProps({
   detail: {

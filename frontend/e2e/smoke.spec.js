@@ -53,7 +53,7 @@ async function installApiMock(page, options = {}) {
       return
     }
 
-    if (apiPath === '/programs/demo' && options.programDetail) {
+    if (/^\/programs\/[^/]+$/.test(apiPath) && options.programDetail) {
       await mockJson(route, options.programDetail)
       return
     }
@@ -234,6 +234,99 @@ test('program list dialogs render API data and close cleanly', async ({ page }) 
   await expect(stockDialog).toContainText('弹窗库存商品')
   await stockDialog.locator('.el-dialog__headerbtn').click()
   await expect(stockDialog).toBeHidden()
+
+  expect(issues).toEqual([])
+})
+
+test('mobile ranking keeps only nickname, device and points columns', async ({ page }) => {
+  const issues = collectBrowserIssues(page)
+
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute('**/api/v1/**')
+  await installApiMock(page, {
+    programsList: {
+      items: [
+        {
+          program_id: 'mobile-ranking-program',
+          program_name: '手机排行小程序',
+          is_favorite: false,
+          tags: [],
+          note: '',
+          has_stock: false,
+          last_update_time: '2026-09-19T02:20:00Z',
+        },
+      ],
+      total: 1,
+      page: 1,
+      has_more: false,
+      available_tags: [],
+    },
+    programDetail: {
+      program_id: 'mobile-ranking-program',
+      program_name: '手机排行小程序',
+      is_favorite: false,
+      tags: ['手机标签'],
+      note: '手机备注',
+      has_stock: false,
+      last_update_time: '2026-09-19T02:20:00Z',
+      ranking: [
+        {
+          nickname: '手机排行用户',
+          wechat_id: 'wx-mobile-ranking',
+          device: 'Pixel 8',
+          points: 888,
+          cash: 12.5,
+          report_time: '2026-09-19T02:20:00Z',
+        },
+      ],
+    },
+  })
+
+  await page.goto('/app/programs')
+  await page.locator('.mobile-text-action.detail-action').click()
+
+  const detailDialog = page.locator('.showcase-detail-dialog')
+  await expect(detailDialog).toBeVisible()
+  await expect(detailDialog.locator('.points-ranking-mobile')).toBeVisible()
+  await expect(detailDialog.locator('.ranking-list')).toBeVisible()
+  await expect(detailDialog.locator('.ranking-row')).toHaveCount(1)
+
+  // 手机端排行只显示昵称、设备、积分三列内容
+  const rankingRow = detailDialog.locator('.ranking-row').first()
+  await expect(rankingRow.locator('.ranking-name')).toHaveText('手机排行用户')
+  await expect(rankingRow.locator('.ranking-device')).toHaveText('Pixel 8')
+  await expect(rankingRow.locator('.ranking-points strong')).toHaveText('888')
+  await expect(rankingRow.locator('.ranking-rank')).toHaveText('1')
+  await expect(rankingRow.locator('.ranking-rank')).toHaveClass(/is-gold/)
+  await expect(detailDialog).not.toContainText('wx-mobile-ranking')
+  await expect(detailDialog).not.toContainText('¥12.5')
+
+  // 手机端摘要只保留「最近更新」，去掉 program_id / 标签数量 / 最高用户积分
+  await expect(detailDialog.locator('.stock-summary-card')).toHaveCount(1)
+  await expect(detailDialog.locator('.stock-summary-card').first()).toContainText('最近更新')
+  await expect(detailDialog).not.toContainText('program_id')
+  await expect(detailDialog).not.toContainText('标签数量')
+  await expect(detailDialog).not.toContainText('最高用户积分')
+
+  // 手机端顺序：备注 → 积分排行榜 → 标签栏；备注卡片随文字自适应高度
+  await expect(detailDialog.locator('.detail-note-card')).toContainText('手机备注')
+  await expect(detailDialog.locator('.detail-tag-card')).toContainText('手机标签')
+  const mobileLayout = await detailDialog.evaluate((dialog) => {
+    const noteCard = dialog.querySelector('.detail-note-card')
+    const rankingPanel = dialog.querySelector('.stock-table-panel')
+    const tagCard = dialog.querySelector('.detail-tag-card')
+    const note = noteCard.getBoundingClientRect()
+    const ranking = rankingPanel.getBoundingClientRect()
+    const tag = tagCard.getBoundingClientRect()
+    return {
+      noteMinHeight: getComputedStyle(noteCard).minHeight,
+      noteBeforeRanking: note.bottom <= ranking.top + 1,
+      tagAfterRanking: tag.top >= ranking.bottom - 1,
+    }
+  })
+  expect(mobileLayout.noteMinHeight).toBe('0px')
+  expect(mobileLayout.noteBeforeRanking).toBe(true)
+  expect(mobileLayout.tagAfterRanking).toBe(true)
 
   expect(issues).toEqual([])
 })
@@ -424,13 +517,31 @@ test('stock cards keep their metrics readable in a narrow desktop grid', async (
         mixedProducts: 1,
       },
     },
+    programDetail: {
+      program_id: 'layout-program',
+      program_name: '布局回归小程序',
+      auth_type: 'code',
+      tags: [],
+      note: '',
+      has_stock: true,
+      max_user_points: 999,
+      ranking: [
+        {
+          nickname: '布局回归排行用户',
+          wechat_id: 'wx-layout-ranking',
+          device: 'Pixel 8',
+          points: 999,
+          cash: 3.5,
+          report_time: '2026-09-19T02:20:00Z',
+        },
+      ],
+    },
   })
 
   await page.goto('/app/stock')
   const cards = page.locator('.stock-gallery-item')
   await expect(cards).toHaveCount(2)
   await expect(cards.first()).toBeVisible()
-
   const filterToolbarStyle = await page
     .locator('.stock-filter-toolbar')
     .first()
@@ -443,11 +554,13 @@ test('stock cards keep their metrics readable in a narrow desktop grid', async (
   expect(filterToolbarStyle.padding).not.toBe('0px')
 
   await cards.first().getByRole('button', { name: '查看详情' }).click()
-  const productDetailDrawer = page.locator('.stock-product-detail-drawer')
-  await expect(productDetailDrawer).toBeVisible()
-  await expect(productDetailDrawer).toContainText('窄屏布局回归商品')
+  const rankingDialog = page.locator('.showcase-detail-dialog')
+  await expect(rankingDialog).toBeVisible()
+  await expect(rankingDialog).toContainText('积分排行榜')
+  await expect(rankingDialog).toContainText('布局回归排行用户')
+  await expect(page.locator('.stock-product-detail-drawer')).toHaveCount(0)
   await page.keyboard.press('Escape')
-  await expect(productDetailDrawer).toBeHidden()
+  await expect(rankingDialog).toBeHidden()
 
   const layouts = await cards.evaluateAll((elements) =>
     elements.map((card) => {

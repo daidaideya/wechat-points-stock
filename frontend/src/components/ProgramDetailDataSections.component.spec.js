@@ -2,8 +2,15 @@
 
 import { defineComponent, h } from 'vue'
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import ProgramDetailDataSections from './ProgramDetailDataSections.vue'
+
+function setViewportWidth(width) {
+  Object.defineProperty(window, 'innerWidth', {
+    configurable: true,
+    value: width,
+  })
+}
 
 const ElementTableStub = defineComponent({
   props: {
@@ -12,8 +19,17 @@ const ElementTableStub = defineComponent({
       default: () => [],
     },
   },
+  setup(props, { slots }) {
+    return () => h('div', { class: 'table-stub', 'data-row-count': String(props.data.length) }, slots.default?.())
+  },
+})
+
+const ElementTableColumnStub = defineComponent({
+  props: {
+    label: { type: String, default: '' },
+  },
   setup(props) {
-    return () => h('div', { class: 'table-stub', 'data-row-count': String(props.data.length) })
+    return () => h('span', { class: 'column-stub' }, props.label)
   },
 })
 
@@ -40,7 +56,7 @@ function mountSections() {
     global: {
       stubs: {
         ElTable: ElementTableStub,
-        ElTableColumn: passthroughStub,
+        ElTableColumn: ElementTableColumnStub,
         ElTag: passthroughStub,
       },
     },
@@ -48,6 +64,14 @@ function mountSections() {
 }
 
 describe('ProgramDetailDataSections', () => {
+  beforeEach(() => {
+    setViewportWidth(1200)
+  })
+
+  afterEach(() => {
+    setViewportWidth(1200)
+  })
+
   it('renders ranking and stock sections with their current data', () => {
     const wrapper = mountSections()
 
@@ -70,7 +94,7 @@ describe('ProgramDetailDataSections', () => {
       global: {
         stubs: {
           ElTable: ElementTableStub,
-          ElTableColumn: passthroughStub,
+          ElTableColumn: ElementTableColumnStub,
           ElTag: passthroughStub,
         },
       },
@@ -80,5 +104,23 @@ describe('ProgramDetailDataSections', () => {
     expect(wrapper.findAll('.table-stub')[0].attributes('data-row-count')).toBe('0')
     expect(wrapper.findAll('.table-stub')[1].attributes('data-row-count')).toBe('0')
     expect(wrapper.findAll('.stock-highlight-card')).toHaveLength(1)
+  })
+
+  it('keeps the full ranking columns on desktop', () => {
+    const wrapper = mountSections()
+    const rankingColumns = wrapper.findAll('.table-stub')[0].findAll('.column-stub')
+    expect(rankingColumns.map((column) => column.text())).toEqual(['#', '昵称', '微信号', '设备', '积分', '更新时间'])
+  })
+
+  it('renders the mobile ranking as a ranked list', () => {
+    setViewportWidth(390)
+    const wrapper = mountSections()
+
+    const ranking = wrapper.get('.points-ranking-mobile')
+    expect(ranking.find('.table-stub').exists()).toBe(false)
+    const rows = ranking.findAll('.ranking-row')
+    expect(rows).toHaveLength(1)
+    expect(rows[0].text()).toContain('用户一')
+    expect(rows[0].find('.ranking-rank').classes()).toContain('is-gold')
   })
 })

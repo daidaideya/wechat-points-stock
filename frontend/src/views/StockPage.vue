@@ -83,7 +83,7 @@
               :item="item"
               :hiding="hidingProductId === item.id"
               @hide="hideProduct"
-              @open-detail="openDetailDrawer"
+              @open-detail="openDetailDialog"
             />
           </div>
         </div>
@@ -104,11 +104,16 @@
       </el-card>
     </section>
 
-    <StockProductDetailDrawer
-      v-model="detailDrawerVisible"
-      :product="detailProduct"
-      :format-product-price="formatProductPrice"
-      :format-cash-amount="formatCashAmount"
+    <ProgramDetailDialog
+      v-model="detailDialogVisible"
+      :dialog-width="dialogWidth"
+      :dialog-top="dialogTop"
+      :fullscreen="isCompactDialog"
+      :is-app-list="detailIsAppList"
+      :loading="detailLoading"
+      :detail-data="detailData"
+      :format-date="formatDate"
+      :show-stock-action="false"
     />
 
     <StockManagementDrawers
@@ -141,14 +146,16 @@ import api from '../api'
 import StockFilterToolbar from '../components/StockFilterToolbar.vue'
 import StockManagementDrawers from '../components/StockManagementDrawers.vue'
 import StockProductCard from '../components/StockProductCard.vue'
-import StockProductDetailDrawer from '../components/StockProductDetailDrawer.vue'
+import ProgramDetailDialog from '../components/ProgramDetailDialog.vue'
 import { invalidateStockCache } from '../stockCache'
-import { formatCashAmount, formatProductPrice, isRedeemable } from '../utils/product'
+import { isRedeemable } from '../utils/product'
+import { formatApiDate as formatDate } from '../utils/date'
 import { getApiErrorMessage, isRequestCanceled } from '../utils/apiError'
 import { useAbortableRequest } from '../composables/useAbortableRequest'
 import { useInfiniteScroll } from '../composables/useInfiniteScroll'
 import { useStockCenterRequest } from '../composables/useStockCenterRequest'
 import { CASH_CAP_PRESETS, useStockFilters } from '../composables/useStockFilters'
+import { useViewport } from '../composables/useViewport'
 
 const PAGE_SIZE = 20
 const HIDDEN_PAGE_SIZE = 100
@@ -171,8 +178,9 @@ const serverSummary = ref({
   pointsOnlyProducts: 0,
   mixedProducts: 0,
 })
-const detailDrawerVisible = ref(false)
-const detailProduct = ref(null)
+const detailDialogVisible = ref(false)
+const detailLoading = ref(false)
+const detailData = ref(null)
 const loadMoreSentinel = ref(null)
 const hiddenDrawerVisible = ref(false)
 const hiddenLoading = ref(false)
@@ -215,6 +223,18 @@ const {
 const hiddenRequestController = useAbortableRequest()
 const offShelfRequestController = useAbortableRequest()
 const stockCenterRequestController = useStockCenterRequest({ apiClient: api })
+const detailRequest = useAbortableRequest()
+
+const { width: viewportWidthRef } = useViewport({ mobileMax: 900 })
+const viewportWidth = computed(() => viewportWidthRef.value || 1200)
+const isCompactDialog = computed(() => viewportWidth.value <= 640)
+const dialogWidth = computed(() => {
+  if (viewportWidth.value <= 640) return '100%'
+  if (viewportWidth.value <= 900) return '94%'
+  return '1040px'
+})
+const dialogTop = computed(() => (viewportWidth.value <= 900 ? '2vh' : '5vh'))
+const detailIsAppList = computed(() => String(detailData.value?.auth_type || '').toLowerCase() === 'app')
 
 let stockLoadSequence = 0
 
@@ -379,9 +399,35 @@ function resetFilters() {
   void loadStockCenter({ forceRefresh: true })
 }
 
-function openDetailDrawer(product) {
-  detailProduct.value = product || null
-  detailDrawerVisible.value = Boolean(product)
+// 库存卡片「查看详情」改为展示所属小程序的积分排行榜详情。
+async function openDetailDialog(product) {
+  const programId = product?.program_id
+  if (!programId) return
+  const request = detailRequest.start()
+  detailDialogVisible.value = true
+  detailLoading.value = true
+  detailData.value = {
+    program_id: programId,
+    program_name: product.program_name || programId,
+    has_stock: true,
+    tags: [],
+    note: '',
+    ranking: [],
+  }
+  try {
+    const { data } = await api.get(`/programs/${programId}`, { signal: request.signal })
+    if (!request.isCurrent()) return
+    detailData.value = { ...detailData.value, ...data }
+  } catch (error) {
+    if (!request.isCurrent() || isRequestCanceled(error)) return
+    console.error(error)
+    ElMessage.error(getApiErrorMessage(error, '加载积分排行榜失败'))
+  } finally {
+    if (request.isCurrent()) {
+      detailLoading.value = false
+      request.finish()
+    }
+  }
 }
 
 async function loadMore() {
@@ -522,10 +568,6 @@ async function hideProduct(product) {
   try {
     await api.put(`/stock/products/${product.id}/hide`)
     allProducts.value = allProducts.value.filter((item) => item.id !== product.id)
-    if (detailProduct.value?.id === product.id) {
-      detailDrawerVisible.value = false
-      detailProduct.value = null
-    }
     hiddenTotal.value += 1
     totalResults.value = Math.max(0, totalResults.value - 1)
     invalidateStockCache()
@@ -586,6 +628,12 @@ watch(offShelfDrawerVisible, (visible) => {
     fetchOffShelfProducts()
   } else {
     offShelfRequestController.cancel()
+  }
+})
+
+watch(detailDialogVisible, (visible) => {
+  if (!visible) {
+    detailRequest.cancel()
   }
 })
 

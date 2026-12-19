@@ -9,7 +9,7 @@
     destroy-on-close
     @update:model-value="handleModelUpdate"
   >
-    <div class="showcase-dialog-body detail-dialog-body">
+    <div class="showcase-dialog-body detail-dialog-body" :class="{ 'detail-dialog-body-mobile': isMobileLayout }">
       <div class="showcase-dialog-intro">
         <div>
           <div class="showcase-dialog-title">{{ props.isAppList ? 'APP 详情' : '小程序详情' }}</div>
@@ -34,7 +34,7 @@
       </div>
       <template v-else>
         <div class="stock-summary-grid">
-          <div class="stock-summary-card dialog-panel">
+          <div v-if="!isMobileLayout" class="stock-summary-card dialog-panel">
             <div class="stock-summary-label">program_id</div>
             <div class="stock-summary-value mono-text detail-id-value">{{ props.detailData?.program_id || '—' }}</div>
           </div>
@@ -44,28 +44,35 @@
               {{ props.formatDate(props.detailData?.last_update_time) }}
             </div>
           </div>
-          <div class="stock-summary-card dialog-panel">
+          <div v-if="!isMobileLayout" class="stock-summary-card dialog-panel">
             <div class="stock-summary-label">标签数量</div>
             <div class="stock-summary-value">{{ (props.detailData?.tags || []).length || 0 }}</div>
           </div>
-          <div class="stock-summary-card dialog-panel">
+          <div v-if="!isMobileLayout" class="stock-summary-card dialog-panel">
             <div class="stock-summary-label">最高用户积分</div>
             <div class="stock-summary-value success-text">{{ props.detailData?.max_user_points ?? 0 }}</div>
           </div>
         </div>
 
-        <div class="detail-info-grid">
-          <div class="dialog-panel detail-info-card">
+        <!-- 桌面端：标签与备注并排，位于排行榜之前 -->
+        <div v-if="!isMobileLayout" class="detail-info-grid">
+          <div class="dialog-panel detail-info-card detail-tag-card">
             <div class="stock-section-title">标签</div>
             <div class="detail-tag-row">
               <span v-for="tag in props.detailData?.tags || []" :key="tag" class="info-tag">{{ tag }}</span>
               <span v-if="!(props.detailData?.tags || []).length" class="info-tag empty">未设置标签</span>
             </div>
           </div>
-          <div class="dialog-panel detail-info-card">
+          <div class="dialog-panel detail-info-card detail-note-card">
             <div class="stock-section-title">备注</div>
             <p class="detail-note-text">{{ props.detailData?.note || '暂无备注信息' }}</p>
           </div>
+        </div>
+
+        <!-- 手机端：备注紧贴排行榜之前，标签栏放到排行榜之后 -->
+        <div v-if="isMobileLayout" class="dialog-panel detail-info-card detail-note-card">
+          <div class="stock-section-title">备注</div>
+          <p class="detail-note-text">{{ props.detailData?.note || '暂无备注信息' }}</p>
         </div>
 
         <div class="dialog-panel stock-table-panel">
@@ -73,49 +80,37 @@
             <div class="stock-section-title">积分排行榜</div>
             <div class="stock-section-hint">展示该小程序下账号最新积分</div>
           </div>
-          <el-table :data="detailRanking" stripe class="showcase-dialog-table">
-            <el-table-column type="index" label="#" width="60" />
-            <el-table-column prop="nickname" label="昵称" min-width="120">
-              <template #default="scope">{{ scope.row.nickname || '未命名' }}</template>
-            </el-table-column>
-            <!-- APP 排行优先展示手机号；小程序仍显示微信号 -->
-            <el-table-column v-if="props.isAppList" label="手机号" min-width="150">
-              <template #default="scope">{{ rankingPhone(scope.row) || '—' }}</template>
-            </el-table-column>
-            <el-table-column v-else label="微信号" min-width="160">
-              <template #default="scope">{{ rankingWechatId(scope.row) || '—' }}</template>
-            </el-table-column>
-            <el-table-column v-if="props.isAppList" label="微信号" min-width="140">
-              <template #default="scope">{{ rankingWechatId(scope.row) || '—' }}</template>
-            </el-table-column>
-            <el-table-column prop="device" label="设备" min-width="100">
-              <template #default="scope">{{ scope.row.device || '—' }}</template>
-            </el-table-column>
-            <el-table-column prop="points" label="积分" width="100">
-              <template #default="scope">{{ scope.row.points ?? 0 }}</template>
-            </el-table-column>
-            <el-table-column prop="cash" label="现金" width="100">
-              <template #default="scope">
-                {{ scope.row.cash == null || scope.row.cash === '' ? '—' : `¥${scope.row.cash}` }}
-              </template>
-            </el-table-column>
-            <el-table-column label="更新时间" min-width="160">
-              <template #default="scope">{{ props.formatDate(scope.row.report_time) }}</template>
-            </el-table-column>
-          </el-table>
+          <PointsRanking :ranking="detailRanking" :is-app-list="props.isAppList" :format-date="props.formatDate" />
           <el-empty v-if="!detailRanking.length" description="暂无积分排行数据" :image-size="80" />
+        </div>
+
+        <!-- 手机端：标签栏挪到排行榜之后 -->
+        <div v-if="isMobileLayout" class="dialog-panel detail-info-card detail-tag-card">
+          <div class="stock-section-title">标签</div>
+          <div class="detail-tag-row">
+            <span v-for="tag in props.detailData?.tags || []" :key="tag" class="info-tag">{{ tag }}</span>
+            <span v-if="!(props.detailData?.tags || []).length" class="info-tag empty">未设置标签</span>
+          </div>
         </div>
       </template>
     </div>
     <template #footer>
       <el-button @click="closeDialog">关闭</el-button>
-      <el-button v-if="props.detailData?.has_stock" type="primary" @click="openStockFromDetail">查看库存</el-button>
+      <el-button
+        v-if="props.showStockAction && props.detailData?.has_stock"
+        type="primary"
+        @click="openStockFromDetail"
+      >
+        查看库存
+      </el-button>
     </template>
   </el-dialog>
 </template>
 
 <script setup>
 import { computed } from 'vue'
+import { useViewport } from '../composables/useViewport'
+import PointsRanking from './PointsRanking.vue'
 
 const props = defineProps({
   modelValue: {
@@ -150,9 +145,16 @@ const props = defineProps({
     type: Function,
     required: true,
   },
+  showStockAction: {
+    type: Boolean,
+    default: true,
+  },
 })
 
 const emit = defineEmits(['update:modelValue', 'open-stock'])
+
+const { isMobile: isMobileViewport } = useViewport({ mobileMax: 768 })
+const isMobileLayout = computed(() => isMobileViewport.value)
 
 const detailRanking = computed(() => {
   const ranking = Array.isArray(props.detailData?.ranking) ? [...props.detailData.ranking] : []
@@ -179,23 +181,6 @@ function handleModelUpdate(value) {
 
 function closeDialog() {
   handleModelUpdate(false)
-}
-
-function isPhoneLike(value) {
-  return /^1[3-9]\d{9}$/.test(String(value || '').trim())
-}
-
-function rankingPhone(row) {
-  const phone = String(row?.phone || '').trim()
-  if (phone) return phone
-  const wid = String(row?.wechat_id || '').trim()
-  return isPhoneLike(wid) ? wid : ''
-}
-
-function rankingWechatId(row) {
-  const wid = String(row?.wechat_id || '').trim()
-  if (!wid || isPhoneLike(wid)) return ''
-  return wid
 }
 
 function openStockFromDetail() {
@@ -270,6 +255,11 @@ function openStockFromDetail() {
 
 .detail-info-card {
   min-height: 110px;
+}
+
+/* 手机端备注/标签卡片随内容自适应高度，不保留桌面端的最小高度留白 */
+.detail-dialog-body-mobile .detail-info-card {
+  min-height: 0;
 }
 
 .detail-tag-row {
@@ -373,27 +363,6 @@ function openStockFromDetail() {
   padding-top: 12px;
 }
 
-.showcase-dialog-table :deep(.el-table) {
-  --el-table-border-color: rgba(236, 221, 199, 0.92);
-  --el-table-header-bg-color: rgba(255, 248, 238, 0.96);
-  --el-table-tr-bg-color: rgba(255, 253, 249, 0.96);
-  --el-table-row-hover-bg-color: rgba(255, 245, 229, 0.92);
-  --el-table-text-color: #57412d;
-  --el-table-header-text-color: #8b5e34;
-}
-
-.showcase-dialog-table :deep(.el-table__inner-wrapper::before) {
-  display: none;
-}
-
-.showcase-dialog-table :deep(th.el-table__cell) {
-  font-weight: 700;
-}
-
-.showcase-dialog-table :deep(.el-table__cell) {
-  padding: 14px 0;
-}
-
 .stock-loading {
   padding: 16px;
 }
@@ -452,7 +421,6 @@ function openStockFromDetail() {
 }
 
 @media (max-width: 768px) {
-  .detail-info-grid,
   .stock-summary-grid {
     grid-template-columns: 1fr;
   }
@@ -470,19 +438,6 @@ function openStockFromDetail() {
 
   .showcase-dialog.is-fullscreen :deep(.el-dialog__body) {
     max-height: none;
-  }
-
-  .showcase-dialog-table {
-    width: 100%;
-  }
-
-  .showcase-dialog-table :deep(.el-table) {
-    width: 100% !important;
-  }
-
-  .showcase-dialog-table :deep(.el-table__body-wrapper) {
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
   }
 }
 </style>

@@ -55,6 +55,10 @@
 - 运行可靠性：FastAPI 使用 lifespan 管理 Bark/QingLong 调度器；调度线程可由 Event 唤醒并在关闭时 join
 - 可观测性：API/健康请求返回 `X-Request-ID`，并记录 route、status、duration_ms 等安全 key-value 日志
 - 部署：Dockerfile 使用 Node 构建前端、Python 运行阶段，镜像自带 `frontend/dist`，运行用户为非 root
+- 本次修复：微信授权面板从 wool 切到 YYB-Go 后上报的账号标识变成 YYB 序号，用户列表出现数字主键账号；新增 `wechat_account_aliases` 外部标识表，积分上报入口按别名解析回 wxid 账号，`GET /accounts` 返回 `aliases`、`PUT /accounts/{wechat_id}` 支持维护外部标识，新增 `scripts/migrate_yyb_account_identity.py` 合并历史/余额并清理序号占位账号（真实账号映射放本地 `scripts/yyb_account_map.json`，不入库，参考 `yyb_account_map.example.json`）；后端测试提升到 `133 passed`（新增 `tests/test_account_aliases.py`）。
+- 本次修复：库存管理卡片「查看详情」不再打开商品详情抽屉（删除 `StockProductDetailDrawer` 及其测试），改为打开所属小程序的积分排行榜详情（复用 `ProgramDetailDialog`，并新增 `showStockAction=false` 让库存页不显示「查看库存」按钮）；小程序详情页与详情弹窗的积分排行榜新增手机适配：视口 ≤768px 时只保留昵称（名次以序号前缀显示）、设备、积分三列；Vitest 组件测试 `91 passed`，Node 测试 `36 passed`，`npm run build` 通过。
+- 本次修复：小程序详情弹窗（含库存卡片「查看详情」入口）手机端继续收敛：隐藏 program_id、标签数量、最高用户积分三张摘要卡（保留最近更新，最高积分/排行已在顶部徽标展示）；备注卡片随文字自适应高度（`detail-dialog-body-mobile .detail-info-card` 取消 110px 最小高度）；手机端顺序调整为 备注 → 积分排行榜 → 标签栏，桌面端保持 标签+备注并排 → 排行榜；Vitest 组件测试 `93 passed`（新增桌面/手机布局顺序断言），`npm run build` 通过。
+- 本次修复：积分排行榜样式重做，抽出共享组件 `PointsRanking.vue`（详情弹窗与小程序详情页共用）：手机端改为排名卡片列表（金/银/铜前三名徽标、头像首字、昵称+设备、右对齐积分、按最高分比例绘制的进度条），桌面端表格改为排名徽标列 + 头像昵称列 + 加粗积分列，前三行浅金底色；弹窗/详情页原有 `showcase-dialog-table`、`ranking-index` 样式与表格模板随之移除；Vitest 组件测试 `97 passed`（新增 `PointsRanking.component.spec.js` 4 个用例），`npm run build` 通过。
 
 ## 1. 一句话定位
 
